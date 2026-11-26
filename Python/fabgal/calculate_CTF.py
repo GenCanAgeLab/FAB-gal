@@ -1,12 +1,13 @@
 from pathlib import Path
 import pandas as pd
 from re import sub
+import shutil
 from skimage import io
 from skimage.color import label2rgb
 import numpy as np
 import logging
 from .config import FABgalConfig
-from .helpers import choose_threshold
+from .helpers import choose_threshold, calculate_edu
 
 
 
@@ -154,7 +155,8 @@ def calculate_CTF(cfg: FABgalConfig):
         filtered_masks = results_dir / "filtered_masks"
         filtered_masks.mkdir(exist_ok=True)
 
-        if cfg.keep_masks:
+        ## Save BiaPy filtered masks if keep_masks and/or for EdU
+        if cfg.keep_masks or cfg.edu_ch is not None:
             for inf in original_masks.glob("*.tif"):
                 img = io.imread(inf)
                 #### Filter by area ####
@@ -162,12 +164,32 @@ def calculate_CTF(cfg: FABgalConfig):
                 labs_to_remove = label[area < cfg.nuclei_thr / nucleidf_pxarea['PxArea'].median()]
                 img[np.isin(img,labs_to_remove)] = 0
 
+                ## If EdU is to be calculated, also save original masks
+                if cfg.edu_ch is not None:
+                    io.imsave(filtered_masks / f"{inf.stem}.tif",img, check_contrast = False)
+
                 ## Save mask as RGB ##
-                img = label2rgb(img)*255
-                img = img.astype(np.uint8)
-                io.imsave(filtered_masks / f"{inf.stem}_mask.png",img, check_contrast = False)
+                rgb = label2rgb(img)*255
+                rgb = rgb.astype(np.uint8)
+                io.imsave(filtered_masks / f"{inf.stem}_mask.png",rgb, check_contrast = False)
 
+        ####### Calculate EdU+ cells if specified #######
+        
+        if cfg.edu_ch is not None:
+            # Start message
+            logger.info(f"Using channel {cfg.edu_ch} to calculate % of EdU positive cells...")
 
+            edu_data = calculate_edu(cfg.out_path, cfg.experiment_name, cfg.run_name, "edu_input")
+            edu_data.to_csv(results_dir / "EdU_intensity.tsv", sep="\t", encoding="utf-8")
+
+            # Delete input tmp files
+            shutil.rmtree("edu_input")
+
+            # Final message
+            logger.info("Finished EdU quantification.")
+
+        #################################################
+        
         # Count nuclei per image file 
         nucleitot = nucleidf_filt['File'].value_counts()
 

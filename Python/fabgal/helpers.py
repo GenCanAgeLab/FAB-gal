@@ -1,8 +1,10 @@
 import numpy as np
 from typing import List
 from numpy.typing import NDArray
+from skimage import io
 from skimage.restoration import rolling_ball
 from skimage.transform import rescale,resize
+from skimage.measure import regionprops_table
 
 from scipy.ndimage import uniform_filter
 from pathlib import Path
@@ -183,9 +185,9 @@ def subtract_background(image, radius : int) -> NDArray[np.generic]:
 
     return result.astype(image.dtype, copy=False)
 
-def generate_biapy_input(img, nuclei_ch: int, apply_sbg: bool, sbg_rad: int, out_path: str):
+def generate_img_input(img, img_ch: int, apply_sbg: bool, out_path: str, sbg_rad: int = 0):
     """
-    Generates biapy input images.
+    Generates input images for BiaPy or for EdU analysis.
     
     Parameters
     ----------
@@ -195,16 +197,17 @@ def generate_biapy_input(img, nuclei_ch: int, apply_sbg: bool, sbg_rad: int, out
             Number of the channel containing nuclei staining signal.
         apply_sbg : bool
             If `True`, applies subtract background algorithm before saving BiaPy input.
-        sbg_rad : int
-            Radius of the rolling ball for the subtract background algorithm, in pixels.
         out_path : str
-            Path indicating the folder where BiaPy input images will be stored.
+            Path indicating the folder where BiaPy input images will be stored.            
+        sbg_rad : int (default = 0)
+            Radius of the rolling ball for the subtract background algorithm, in pixels.
+
     """
     # Load nuclei channel
     try:
-        imgdata = img.get_image_data("YX",C=nuclei_ch)
+        imgdata = img.get_image_data("YX",C=img_ch)
     except IndexError as e:
-        raise IndexError(f"\nERROR: Image does not have nuclei input channel. Please check that nuclei channel parameters are correct.") from e
+        raise IndexError(f"\nERROR: Image does not have input channel. Please check that the channel parameters are correct.") from e
 
     # Apply subtract background if needed
     if apply_sbg:
@@ -304,3 +307,52 @@ def choose_threshold(df: pd.DataFrame) -> float:
                 
         except ValueError:
             print("Error: Please enter a valid number.")
+
+
+def calculate_edu(res_dir: str, exp_name: str, run_name: str, edu_dir: str) -> pd.DataFrame:
+    """
+    This function calculates EdU...
+
+    Parameters
+    ----------
+        res_dir: str
+            ...
+        exp_name: str
+            ...
+        run_name: str
+            ...
+        edu_dir: str
+            ...
+
+    Returns
+    -------
+        pd.DataFrame:
+            pandas dataframe containing label ID, area, and mean EdU intensity for each nuclei
+
+    """
+    # Get filtered masks dir
+    results_dir = Path(res_dir) / f"Results_{exp_name}" / run_name
+    filtered_masks = results_dir / "filtered_masks"
+
+    # Get EdU files dir.
+    edu_dir = Path(edu_dir)
+
+    # Iterate over files
+    rows = []
+    for lab_path in sorted(filtered_masks.glob("*.tif")):
+        edu_path = edu_dir / lab_path.name
+        if not edu_path.exists():
+            logger.warning(f"No EdU image for {lab_path.name}, skipping.")
+            continue
+        lab = io.imread(lab_path)
+        edu = io.imread(edu_path)
+        props = pd.DataFrame(regionprops_table(lab, intensity_image = edu,
+                            properties=["label", "area", "intensity_mean"]))
+        props["File"] = lab_path.stem
+        rows.append(props)
+
+    # Create df from data iteration
+    edudf = pd.concat(rows, ignore_index=True)
+
+    return edudf
+
