@@ -157,6 +157,10 @@ def calculate_CTF(cfg: FABgalConfig):
 
         ## Save BiaPy filtered masks if keep_masks and/or for EdU
         if cfg.keep_masks or cfg.edu_ch is not None:
+            # Remove label masks from prior executions of this run
+            for old_mask in filtered_masks.glob("*.tif"):
+                old_mask.unlink()
+
             for inf in original_masks.glob("*.tif"):
                 img = io.imread(inf)
                 #### Filter by area ####
@@ -164,7 +168,7 @@ def calculate_CTF(cfg: FABgalConfig):
                 labs_to_remove = label[area < cfg.nuclei_thr / nucleidf_pxarea['PxArea'].median()]
                 img[np.isin(img,labs_to_remove)] = 0
 
-                ## If EdU is to be calculated, also save original masks
+                ## If EdU is to be calculated, also save filtered label masks
                 if cfg.edu_ch is not None:
                     io.imsave(filtered_masks / f"{inf.stem}.tif",img, check_contrast = False)
 
@@ -178,12 +182,15 @@ def calculate_CTF(cfg: FABgalConfig):
         if cfg.edu_ch is not None:
             # Start message
             logger.info(f"Using channel {cfg.edu_ch} to calculate % of EdU positive cells...")
+            edu_input = "edu_input"
+            edu_data, cfg.edu_thr = calculate_edu(cfg.out_path, cfg.experiment_name, cfg.run_name, edu_input, cfg.edu_ctrl, cfg.edu_thr)
 
-            edu_data = calculate_edu(cfg.out_path, cfg.experiment_name, cfg.run_name, "edu_input")
-            edu_data.to_csv(results_dir / "EdU_intensity.tsv", sep="\t", encoding="utf-8")
+            # Save results per image (intensities per nucleus are saved by calculate_edu)
+            if cfg.edu_thr is not None:
+                edu_data.to_csv(results_dir / "EdU_perimage.tsv", sep="\t", encoding="utf-8")
 
             # Delete input tmp files
-            shutil.rmtree("edu_input")
+            shutil.rmtree(edu_input)
 
             # Final message
             logger.info("Finished EdU quantification.")
@@ -208,6 +215,10 @@ def calculate_CTF(cfg: FABgalConfig):
         resdf = pd.merge(bgaldf,nucleitot,how='outer',on='File')
         resdf = resdf.rename(columns = {'count':'NumNucl'})
 
+        # Add EdU positive cell info (if edu_ch is present and there is an EdU threshold)
+        if cfg.edu_ch is not None and cfg.edu_thr is not None:
+            resdf = resdf.merge(edu_data, on="File", how="left")
+
         # Calculate CTF on individual images (only if background intensity is present)
         if computeCTF:
             CTFimg = resdf
@@ -217,7 +228,7 @@ def calculate_CTF(cfg: FABgalConfig):
             CTFimg['CTFpix'] = (CTFimg.Bgal_RawIntDen - CTFimg.NpxPos * CTFimg.bgMF) / CTFimg.NpxTot
             CTFimg['CTFarea'] = (CTFimg.Bgal_RawIntDen - CTFimg.NpxPos * CTFimg.bgMF) / CTFimg.AreaTot
 
-            CTFimg.to_csv(results_dir / f"CTF_perimage.tsv", sep="\t", encoding="utf-8")
+            CTFimg.to_csv(results_dir / "CTF_perimage.tsv", sep="\t", encoding="utf-8")
 
             # Load individual info (if present)
             if cfg.img_to_ind is not None:
@@ -234,8 +245,14 @@ def calculate_CTF(cfg: FABgalConfig):
                     Bgal_RawIntDen = ("Bgal_RawIntDen","sum"),
                     Mean_Intens = ("Mean_Intens","mean"),
                     NumNucl = ("NumNucl","sum"),
-                    NumImages=("File", "count")
+                    NumImages=("File", "count"),
                 )
+                # Aggregate EdU info, if present
+                if cfg.edu_ch is not None and cfg.edu_thr is not None:
+                    edu_ind = resdf.groupby("Individual")[["NumPos", "NumNucl_EdU"]].sum()
+                    CTFind = CTFind.join(edu_ind)
+                    CTFind["edu_perc"] = CTFind["NumPos"] / CTFind["NumNucl_EdU"] * 100
+
         
                 CTFind['bgMF'] = Bgal_backgr
                 CTFind['CTF'] = CTFind.Bgal_RawIntDen - CTFind.NpxPos * CTFind.bgMF

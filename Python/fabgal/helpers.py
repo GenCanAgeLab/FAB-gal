@@ -1,3 +1,4 @@
+import shutil
 import numpy as np
 from typing import List
 from numpy.typing import NDArray
@@ -6,9 +7,13 @@ from skimage.restoration import rolling_ball
 from skimage.transform import rescale,resize
 from skimage.measure import regionprops_table
 
+from re import sub
+
 from scipy.ndimage import uniform_filter
 from pathlib import Path
 import logging
+from bioio import BioImage
+from bioio_base.exceptions import UnsupportedFileFormatError
 from bioio.writers import OmeTiffWriter
 
 import pandas as pd
@@ -193,17 +198,17 @@ def generate_img_input(img, img_ch: int, apply_sbg: bool, out_path: str, sbg_rad
     ----------
         img : BioImage
             Input image loaded as BioImage object.
-        nuclei_ch : int
-            Number of the channel containing nuclei staining signal.
+        img_ch : int
+            Number of the channel to be saved (nuclei or EdU).
         apply_sbg : bool
-            If `True`, applies subtract background algorithm before saving BiaPy input.
+            If `True`, applies subtract background algorithm before saving the image.
         out_path : str
-            Path indicating the folder where BiaPy input images will be stored.            
+            Path of the output image.
         sbg_rad : int (default = 0)
             Radius of the rolling ball for the subtract background algorithm, in pixels.
 
     """
-    # Load nuclei channel
+    # Load channel
     try:
         imgdata = img.get_image_data("YX",C=img_ch)
     except IndexError as e:
@@ -220,6 +225,39 @@ def generate_img_input(img, img_ch: int, apply_sbg: bool, out_path: str, sbg_rad
                            str(out_path),
                            dim_order="YX")
         
+
+def generate_edu_input(input_files: List, edu_ch: int, edu_dir: str) -> None:
+    """
+    Generates the EdU channel images used for EdU quantification. If the output folder already exists (eg. from a failed run), it is deleted first.
+
+    Parameters
+    ----------
+        input_files : List
+            List with the path to every input image.
+        edu_ch : int
+            Number of the channel containing EdU signal.
+        edu_dir : str
+            Path to the folder where EdU images will be stored.
+    """
+    edu_dir = Path(edu_dir)
+
+    # Avoid mixing images from prior runs
+    if edu_dir.exists():
+        shutil.rmtree(edu_dir)
+    edu_dir.mkdir()
+
+    for inf in input_files:
+        # Open image
+        try:
+            img = BioImage(inf)
+        except UnsupportedFileFormatError as e:
+            raise UnsupportedFileFormatError("\nERROR: Image is not in TIFF format, convert it to TIFF using appropriate software (e.g. ImageJ)") from e
+        except Exception as e:
+            raise Exception(f"\nERROR: Could not open {inf.name}: {e}") from e
+
+        # Save EdU image, with the same name as its BiaPy mask
+        generate_img_input(img, edu_ch, False, edu_dir / f"{inf.stem}.tif")
+
 
 def load_input(input_folder: str) -> List:
     """
@@ -309,25 +347,29 @@ def choose_threshold(df: pd.DataFrame) -> float:
             print("Error: Please enter a valid number.")
 
 
-def calculate_edu(res_dir: str, exp_name: str, run_name: str, edu_dir: str) -> pd.DataFrame:
+def calculate_edu(res_dir: str, exp_name: str, run_name: str, edu_dir: str, edu_ctrl: str | None, edu_thr: float | None) -> tuple[pd.DataFrame, float | None]:
     """
-    This function calculates EdU...
+    This function measures the mean EdU intensity of each nucleus and calculates the percentage of EdU positive nuclei per image. Intensities per nucleus are always saved to `EdU_intensity.tsv`.
 
     Parameters
     ----------
         res_dir: str
-            ...
+            Output folder where the results folder is located.
         exp_name: str
-            ...
+            Name of the experiment.
         run_name: str
-            ...
+            Name of the run.
         edu_dir: str
-            ...
+            Path to the folder containing EdU images.
+        edu_ctrl: str | None
+            Name of the EdU negative control image, used to choose the threshold interactively if `edu_thr` is `None`.
+        edu_thr: float | None
+            Mean intensity above which a nucleus is considered EdU positive.
 
     Returns
     -------
-        pd.DataFrame:
-            pandas dataframe containing label ID, area, and mean EdU intensity for each nuclei
+        tuple[pd.DataFrame, float | None]:
+            If there is a threshold (given or chosen), DataFrame with EdU results per image, and the threshold used. If both `edu_thr` and `edu_ctrl` are `None`, DataFrame with label ID, area, and mean EdU intensity per nucleus, and `None`.
 
     """
     # Get filtered masks dir
@@ -351,8 +393,89 @@ def calculate_edu(res_dir: str, exp_name: str, run_name: str, edu_dir: str) -> p
         props["File"] = lab_path.stem
         rows.append(props)
 
+    # Check that there are masks with their corresponding EdU image
+    if not rows:
+        raise FileNotFoundError("\nERROR: No matching nuclei masks and EdU images found. If reusing a BiaPy run, check that its masks were kept.")
+
     # Create df from data iteration
-    edudf = pd.concat(rows, ignore_index=True)
+    edu_df = pd.concat(rows, ignore_index=True)
+    
+    # Save EdU intensity data
+    edu_df.to_csv(results_dir / "EdU_intensity.tsv", sep="\t", encoding="utf-8")
 
-    return edudf
 
+    # Set EdU threshold
+    if edu_thr is None:
+        if edu_ctrl is None:
+            logger.info("No EdU threshold or control image indicated, returning only raw EdU intensity values")
+            return edu_df, None
+        else:
+            edu_ctrl = sub(r"(?i)\.tiff?$","",edu_ctrl)
+
+            # Check if EdU control filename exists in data
+            if edu_ctrl not in edu_df["File"].values:
+                raise ValueError(f"\nERROR: EdU control image '{edu_ctrl}' not found or has no nuclei.")
+            
+            edu_thr = choose_edu_threshold(edu_df, edu_ctrl)
+
+    # Calculate % EdU positive cells
+    edu_df['edu_pos'] = edu_df['intensity_mean'] > edu_thr
+    edu_df = edu_df.groupby(['File']).agg(
+        MeanEduIntens = ('intensity_mean','mean'),
+        NumPos = ('edu_pos','sum'),
+        NumNucl_EdU = ('edu_pos','size'),
+    )
+    edu_df['edu_perc'] = edu_df['NumPos'] / edu_df['NumNucl_EdU'] * 100
+
+
+    return edu_df, edu_thr
+
+def choose_edu_threshold(df: pd.DataFrame, edu_ctrl: str) -> float:
+    """
+    This function helps the user to choose an specific EdU threshold based on the density plot of EdU signal, distinguishing between control (EdU negative) and experimental conditions. It prints a kdeplot and asks the user to input an EdU threshold. Then it re-prints the plot showing the input threshold and asks the user for confirmation. If the user wants to change, by entering `n` it repeats the input procedure until positive (`y`) confirmation. Once given, it returns the EdU threshold to be used in the `calculate_edu` section.
+
+    Parameters
+    ----------
+        df: pd.DataFrame
+            DataFrame containing EdU quantification results.
+        edu_ctrl: str
+            Name of the EdU negative control image, without extension.
+
+    Returns
+    -------
+        float:
+            Chosen EdU signal threshold.
+    """
+    df = df.assign(is_control = df['File'] == edu_ctrl)
+    sns.kdeplot(data=df, x="intensity_mean", fill=True, hue = 'is_control', log_scale=True, common_norm=False)
+    plt.show(block=False)
+
+    while True:
+        user_input = input("\nEnter EdU threshold (mean intensity, not log10): ")
+                
+        try:
+            thr = float(user_input)
+            
+            # If Jupyter, clear output
+            if is_jupyter:
+                clear_output(wait=True)
+            
+            # Close prior plots
+            plt.close('all')
+            
+            # 3. Create the new plot
+            sns.kdeplot(data=df, x="intensity_mean", fill=True, hue = 'is_control', log_scale=True, common_norm=False)
+            plt.axvline(thr, color='red', linestyle='--')
+            plt.title(f"Evaluating Threshold: {thr}")
+            
+            # Show plot
+            plt.show(block=False)
+            
+            # 5. Get confirmation
+            confirm = input("Keep this threshold? (y/n): ").lower()
+            if confirm == 'y':
+                plt.close('all')
+                return thr
+                
+        except ValueError:
+            print("Error: Please enter a valid number.")
