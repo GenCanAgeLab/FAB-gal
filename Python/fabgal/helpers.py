@@ -347,7 +347,7 @@ def choose_threshold(df: pd.DataFrame) -> float:
             print("Error: Please enter a valid number.")
 
 
-def calculate_edu(res_dir: str, exp_name: str, run_name: str, edu_dir: str, edu_ctrl: str | None, edu_thr: float | None) -> tuple[pd.DataFrame, float | None]:
+def calculate_edu(res_dir: str, exp_name: str, run_name: str, edu_dir: str, edu_ctrl: list[str] | None, edu_thr: float | None) -> tuple[pd.DataFrame, float | None]:
     """
     This function measures the mean EdU intensity of each nucleus and calculates the percentage of EdU positive nuclei per image. Intensities per nucleus are always saved to `EdU_intensity.tsv`.
 
@@ -410,11 +410,18 @@ def calculate_edu(res_dir: str, exp_name: str, run_name: str, edu_dir: str, edu_
             logger.info("No EdU threshold or control image indicated, returning only raw EdU intensity values")
             return edu_df, None
         else:
-            edu_ctrl = sub(r"(?i)\.tiff?$","",edu_ctrl)
 
-            # Check if EdU control filename exists in data
-            if edu_ctrl not in edu_df["File"].values:
-                raise ValueError(f"\nERROR: EdU control image '{edu_ctrl}' not found or has no nuclei.")
+            #If input is a single filename, converts it to list for code to work
+            if isinstance(edu_ctrl, str):
+                edu_ctrl = [edu_ctrl]
+
+            edu_ctrl = [sub(r"(?i)\.tiff?$", "", i) for i in edu_ctrl]
+
+            # Check that all EdU control images exist in data
+            missing = [i for i in edu_ctrl if i not in edu_df["File"].values]
+
+            if not edu_ctrl or missing:
+                raise ValueError(f"\nERROR: EdU control images not found or without nuclei: {missing}. Please check edu_ctrl in FABgal config.")
             
             edu_thr = choose_edu_threshold(edu_df, edu_ctrl)
 
@@ -446,7 +453,7 @@ def choose_edu_threshold(df: pd.DataFrame, edu_ctrl: str) -> float:
         float:
             Chosen EdU signal threshold.
     """
-    df = df.assign(is_control = df['File'] == edu_ctrl)
+    df = df.assign(is_control = df['File'].isin(edu_ctrl))
     sns.kdeplot(data=df, x="intensity_mean", fill=True, hue = 'is_control', log_scale=True, common_norm=False)
     plt.show(block=False)
 

@@ -61,7 +61,7 @@ class FABgalConfig:
 
         **edu_thr** (`float`): Mean intensity (not log10) above which a nucleus is considered EdU positive. If `None`, it is chosen interactively using `edu_ctrl`. If both are `None`, only EdU intensities per nucleus will be returned.
 
-        **edu_ctrl** (`str`): Name of the EdU negative control image (eg. `control.tif`), used to choose the threshold when `edu_thr` is `None`.
+        **edu_ctrl** (`str` or `list[str]`): Name of the EdU negative control image(s) (eg. `control.tif`), used to choose the threshold when `edu_thr` is `None`.
     """
 
     # Run parameters
@@ -101,4 +101,4 @@ class FABgalConfig:
     # EdU parameters
     edu_ch: int | None = None
     edu_thr: float | None = None
-    edu_ctrl: str | None = None
+    edu_ctrl: str | list[str] | None = None
