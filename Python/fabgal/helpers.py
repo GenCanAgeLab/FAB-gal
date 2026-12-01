@@ -2,7 +2,6 @@ import shutil
 import numpy as np
 from typing import List
 from numpy.typing import NDArray
-from skimage import io
 from skimage.restoration import rolling_ball
 from skimage.transform import rescale,resize
 from skimage.measure import regionprops_table
@@ -372,6 +371,9 @@ def calculate_edu(res_dir: str, exp_name: str, run_name: str, edu_dir: str, edu_
             If there is a threshold (given or chosen), DataFrame with EdU results per image, and the threshold used. If both `edu_thr` and `edu_ctrl` are `None`, DataFrame with label ID, area, and mean EdU intensity per nucleus, and `None`.
 
     """
+    # Load io function
+    from skimage import io
+    
     # Get filtered masks dir
     results_dir = Path(res_dir) / f"Results_{exp_name}" / run_name
     filtered_masks = results_dir / "filtered_masks"
