@@ -439,6 +439,51 @@ def calculate_edu(res_dir: str, exp_name: str, run_name: str, edu_dir: str, edu_
 
     return edu_df, edu_thr
 
+def _plot_edu_kde(df: pd.DataFrame, thr: float | None = None) -> None:
+    """
+    This helper function plots EdU intensity density plots for both control and non-control populations, allowing to choose an adequate threshold inside the choose_edu_threshold function.
+
+    Parameters
+    ----------
+        df: pd.DataFrame
+            DataFrame with EdU data.
+        thr: float
+            Threshold value chosen by the user. Default is `None` (no value entered).
+
+    """
+
+    fig, axes = plt.subplots(2, 1, sharex=True, sharey=False, figsize=(7, 5))
+
+    sns.kdeplot(
+        data=df[~df['is_control']],
+        x="intensity_mean",
+        fill=True,
+        log_scale=True,
+        ax=axes[0],
+        color="C0",
+    )
+    axes[0].set_title("Experimental")
+    axes[0].set_xlabel("")
+
+    sns.kdeplot(
+        data=df[df['is_control']],
+        x="intensity_mean",
+        fill=True,
+        log_scale=True,
+        ax=axes[1],
+        color="C1",
+    )
+    axes[1].set_title("Control")
+
+    if thr is not None:
+        for ax in axes:
+            ax.axvline(thr, color='red', linestyle='--')
+        fig.suptitle(f"Evaluating Threshold: {thr}")
+
+    fig.tight_layout()
+    plt.show(block=False)
+
+
 def choose_edu_threshold(df: pd.DataFrame, edu_ctrl: str) -> float:
     """
     This function helps the user to choose an specific EdU threshold based on the density plot of EdU signal, distinguishing between control (EdU negative) and experimental conditions. It prints a kdeplot and asks the user to input an EdU threshold. Then it re-prints the plot showing the input threshold and asks the user for confirmation. If the user wants to change, by entering `n` it repeats the input procedure until positive (`y`) confirmation. Once given, it returns the EdU threshold to be used in the `calculate_edu` section.
@@ -455,9 +500,9 @@ def choose_edu_threshold(df: pd.DataFrame, edu_ctrl: str) -> float:
         float:
             Chosen EdU signal threshold.
     """
-    df = df.assign(is_control = df['File'].isin(edu_ctrl))
-    sns.kdeplot(data=df, x="intensity_mean", fill=True, hue = 'is_control', log_scale=True, common_norm=False)
-    plt.show(block=False)
+    df = df.assign(is_control=df['File'].isin(edu_ctrl))
+
+    _plot_edu_kde(df)
 
     while True:
         user_input = input("\nEnter EdU threshold (mean intensity, not log10): ")
@@ -473,12 +518,7 @@ def choose_edu_threshold(df: pd.DataFrame, edu_ctrl: str) -> float:
             plt.close('all')
             
             # 3. Create the new plot
-            sns.kdeplot(data=df, x="intensity_mean", fill=True, hue = 'is_control', log_scale=True, common_norm=False)
-            plt.axvline(thr, color='red', linestyle='--')
-            plt.title(f"Evaluating Threshold: {thr}")
-            
-            # Show plot
-            plt.show(block=False)
+            _plot_edu_kde(df, thr=thr)
             
             # 5. Get confirmation
             confirm = input("Keep this threshold? (y/n): ").lower()
