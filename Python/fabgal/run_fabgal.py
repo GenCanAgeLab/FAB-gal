@@ -10,7 +10,7 @@ from .run_Bgal import run_Bgal
 from .run_biapy import run_biapy
 from .calculate_CTF import calculate_CTF
 from .config import FABgalConfig
-from .helpers import load_input,generate_biapy_input
+from .helpers import load_input,generate_img_input,generate_edu_input
 
 #### Log options ####
 
@@ -44,9 +44,12 @@ def run_fabgal(cfg: FABgalConfig):
     """
     ####### Check config #######
 
-    if cfg.Biapy_run and cfg.nuclei_ch:
+    if cfg.Biapy_run and cfg.nuclei_ch is None:
         raise Exception("ERROR: Entering BiaPy prior info in BiaPy_run, but nuclei_ch is None. Please check FABgal config.")
     
+    if cfg.edu_ch is not None and cfg.nuclei_ch is None:
+        raise Exception("ERROR: EdU quantification requires nuclei info, but nuclei_ch is None. Please check FABgal config.")
+
     if cfg.is_rerun:
         if cfg.Bgal_run is None:
             if cfg.Biapy_run is None:
@@ -104,7 +107,7 @@ def run_fabgal(cfg: FABgalConfig):
                 biapy_out_path = biapy_input / inf.name
                 
                 # Generate BiaPy input file
-                generate_biapy_input(img, cfg.nuclei_ch, cfg.apply_subtract_background, cfg.sbg_rad, biapy_out_path)
+                generate_img_input(img, cfg.nuclei_ch, cfg.apply_subtract_background, biapy_out_path, cfg.sbg_rad)
             
             logger.info(f"Done!")
 
@@ -138,6 +141,12 @@ def run_fabgal(cfg: FABgalConfig):
         # Final message
         logger.info("Finished BiaPy quantification")
     
+    ####### Generate input for EdU analysis if specified #######
+
+    if cfg.edu_ch is not None:
+        logger.info("Generating EdU input images")
+        generate_edu_input(myfiles, cfg.edu_ch, "edu_input")
+
     ####### Calculate CTF #######
 
     # Start message

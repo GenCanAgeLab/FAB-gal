@@ -5,7 +5,7 @@ from bioio_base.exceptions import UnsupportedFileFormatError
 from bioio.writers import OmeTiffWriter
 
 
-from .helpers import calculate_bgal,generate_biapy_input,load_input
+from .helpers import calculate_bgal,generate_img_input,load_input
 from .config import FABgalConfig
 
 
@@ -62,7 +62,7 @@ def run_Bgal(cfg: FABgalConfig):
             out_path = biapy_input / inf.name
             
             # Generate BiaPy input file
-            generate_biapy_input(img, cfg.nuclei_ch, cfg.apply_subtract_background, cfg.sbg_rad, out_path)
+            generate_img_input(img, cfg.nuclei_ch, cfg.apply_subtract_background, out_path, cfg.sbg_rad)
 
         ####### Generate OME_metadata from image to load #######
 

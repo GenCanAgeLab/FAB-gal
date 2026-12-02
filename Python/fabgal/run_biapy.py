@@ -80,7 +80,7 @@ def run_biapy(cfg: FABgalConfig):
     masks_out = results_dir / "BiaPy_output" / "original_masks"
     masks_out.mkdir(exist_ok=True)
 
-    if cfg.keep_masks:
+    if cfg.keep_masks or cfg.edu_ch is not None:
         for file in biapyout.glob("*.tif"):
             file.replace(masks_out / file.name)
     

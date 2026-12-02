@@ -55,6 +55,13 @@ class FABgalConfig:
         **keep_masks** (`bool`): If `True`, masks from BiaPy nuclei quantification will be kept in the results folder.
 
         **nuclei_thr** (`float`): Area value for a predicted nuclei to be considered as such. Has to be in the same units as the `pixel_area` the user has input or the image metadata contains. If none, it executes a function to explore nuclei area distribution and inputing a threshold value based on it.
+
+    ### EdU parameters
+        **edu_ch** (`int`): Number of the channel containing EdU signal. If `None`, EdU quantification will not be run. It requires `nuclei_ch`.
+
+        **edu_thr** (`float`): Mean intensity (not log10) above which a nucleus is considered EdU positive. If `None`, it is chosen interactively using `edu_ctrl`. If both are `None`, only EdU intensities per nucleus will be returned.
+
+        **edu_ctrl** (`str` or `list[str]`): Name of the EdU negative control image(s) (eg. `control.tif`), used to choose the threshold when `edu_thr` is `None`.
     """
 
     # Run parameters
@@ -90,3 +97,8 @@ class FABgalConfig:
     gpu: str
     keep_masks: bool
     nuclei_thr: float | None
+
+    # EdU parameters
+    edu_ch: int | None = None
+    edu_thr: float | None = None
+    edu_ctrl: str | list[str] | None = None
