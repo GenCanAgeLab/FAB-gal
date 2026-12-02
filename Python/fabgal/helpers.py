@@ -452,7 +452,7 @@ def _plot_edu_kde(df: pd.DataFrame, thr: float | None = None) -> None:
 
     """
 
-    fig, axes = plt.subplots(2, 1, sharex=True, sharey=False, figsize=(7, 5))
+    fig, axes = plt.subplots(2, 1, sharex=False, sharey=False, figsize=(7, 5))
 
     sns.kdeplot(
         data=df[~df['is_control']],
@@ -463,7 +463,6 @@ def _plot_edu_kde(df: pd.DataFrame, thr: float | None = None) -> None:
         color="C0",
     )
     axes[0].set_title("Experimental")
-    axes[0].set_xlabel("")
 
     sns.kdeplot(
         data=df[df['is_control']],
